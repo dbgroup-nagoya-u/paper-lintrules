@@ -404,7 +404,12 @@ def check_number_next_to_unit(text, matches):
     """
     return [m.span() for m in matches]
 
-@rule(r"(?<![a-zA-Z\\])(sin|cos|tan|log|max|min)(?![a-zA-Z])", in_env="math")
+# Skip bare subscript labels like r_{max} while still checking r_{max(a,b)}.
+@rule(
+    r"(?<!\\)_\s*\{\s*[a-zA-Z]+\s*\}|"
+    r"(?<![a-zA-Z\\])(?P<operator>sin|cos|tan|log|max|min)(?![a-zA-Z])",
+    in_env="math",
+)
 def check_unescaped_named_math_operators(text, matches):
     r"""関数の名前の前にバックスラッシュを追加してください．例：`\min`
 
@@ -416,7 +421,7 @@ def check_unescaped_named_math_operators(text, matches):
     Good:
         The famous trignometric identity: $\\sin^2(x) + \\cos^2(x) = 1$.
     """
-    return [m.span() for m in matches]
+    return [m.span() for m in matches if m.group("operator") is not None]
 
 @rule(r"\b(e\.g\.|i\.e\.)\s+")
 def check_abbreviation_innerword_spacing(text, matches):
