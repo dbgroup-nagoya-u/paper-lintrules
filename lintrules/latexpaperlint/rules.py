@@ -314,7 +314,58 @@ def check_double_dollar_math(text, matches):
     """
     return [m.span() for m in matches]
 
-@rule(r"^(?!.*midrule).*\d\s?-\s?\d.*$")
+_LATEX_COMMAND = re.compile(
+    r"\\(?:(?P<graphics>includegraphics)(?![a-zA-Z])\*?|[a-zA-Z]+|.)"
+)
+_ARGUMENT_TOKEN = re.compile(r"\\.|[{}\]]")
+_NUMERIC_RANGE_DASH = re.compile(r"^(?!.*midrule).*\d\s?-\s?\d.*$")
+
+
+def _argument_end(text: str, start: int, closing: str) -> int | None:
+    """Return the index after the closing delimiter outside nested brace groups."""
+    depth = 0
+    for token in _ARGUMENT_TOKEN.finditer(text, start + 1):
+        char = token.group()
+        if depth == 0 and char == closing:
+            return token.end()
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            if depth == 0:
+                return None
+            depth -= 1
+    return None
+
+
+def _mask_graphics_paths(text: str) -> str:
+    """Mask only the braced filename, leaving options and prose untouched."""
+    parts = []
+    end = 0
+    for command in _LATEX_COMMAND.finditer(text):
+        if command.start() < end or command.group("graphics") is None:
+            continue
+        start = command.end()
+        while start < len(text):
+            if text[start].isspace():
+                start += 1
+            elif text[start] == "[":
+                option_end = _argument_end(text, start, "]")
+                if option_end is None:
+                    break
+                start = option_end
+            else:
+                break
+        if start == len(text) or text[start] != "{":
+            continue
+        path_end = _argument_end(text, start, "}")
+        if path_end is not None:
+            parts.extend((text[end : start + 1], " " * (path_end - start - 2)))
+            end = path_end - 1
+    parts.append(text[end:])
+    return "".join(parts)
+
+
+@rule(r"^.*$")
 def check_numeric_range_dash(text, matches):
     r"""数値の範囲は`-`ではなく`--`を使用してください．
 
@@ -326,7 +377,11 @@ def check_numeric_range_dash(text, matches):
     Good:
         A description of medical practices at the time are on pages 17--20.
     """
-    return [m.span() for m in matches]
+    return [
+        m.span()
+        for m in matches
+        if _NUMERIC_RANGE_DASH.fullmatch(_mask_graphics_paths(m.group()))
+    ]
 
 @rule(r"\\footnote{.+?}[,.]")
 def check_footnote_before_punctuation(text, matches):
